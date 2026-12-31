@@ -158,3 +158,29 @@ test('từ chối hủy chuỗi lặp (scope following) khi buổi được ch�
     ['booked', 'booked', 'booked'],
   );
 });
+
+test('phản hồi từ chối trả về mã lỗi chuẩn và giữ nguyên dữ liệu mẫu từ bản 0.1', async () => {
+  const seeded = (await app.listBookings()).find((item) => item.title === 'Họp nhóm tuần');
+  assert.ok(seeded, 'Dữ liệu mẫu bản 0.1 phải tồn tại');
+  assert.equal(seeded.status, 'booked');
+
+  const startedRes = await app.api(`/api/bookings/${seeded.id}/cancel`, 'PATCH', {scope: 'single'});
+  assert.equal(startedRes.status, 409);
+  assert.equal(startedRes.body.code, 'BOOKING_ALREADY_STARTED');
+
+  const stillSeeded = (await app.listBookings()).find((item) => item.id === seeded.id);
+  assert.equal(stillSeeded.status, 'booked');
+
+  await app.book({
+    date: '2099-08-01',
+    startTime: '10:00',
+    endTime: '11:00',
+    title: 'Lịch kiểm mã lỗi hủy trùng',
+  });
+  const futureBooking = (await app.listBookings()).find((item) => item.title === 'Lịch kiểm mã lỗi hủy trùng');
+  assert.equal((await app.api(`/api/bookings/${futureBooking.id}/cancel`, 'PATCH', {scope: 'single'})).status, 200);
+
+  const duplicateRes = await app.api(`/api/bookings/${futureBooking.id}/cancel`, 'PATCH', {scope: 'single'});
+  assert.equal(duplicateRes.status, 409);
+  assert.equal(duplicateRes.body.code, 'ALREADY_CANCELLED');
+});
