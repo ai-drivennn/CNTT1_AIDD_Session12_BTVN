@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {extname, join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {generateWeeklyDates} from '../src/date.js';
+import {hasBookingStarted} from './booking-rules.js';
 import {db} from './db.js';
 
 const distDir = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
@@ -198,18 +199,22 @@ createServer(async (request, response) => {
     if (existing.status === 'cancelled') {
       return send(response, 409, {error: 'Lịch này đã được hủy trước đó'});
     }
+    if (hasBookingStarted(existing)) {
+      return send(response, 409, {error: 'Không thể hủy lịch đã bắt đầu'});
+    }
 
     let cancelledIds = [];
     if (scope === 'following' && existing.seriesId) {
       cancelledIds = db
-        .prepare("SELECT id FROM bookings WHERE series_id = ? AND date >= ? AND status = 'booked' ORDER BY date ASC, id ASC")
+        .prepare("SELECT id, date, start_time AS startTime FROM bookings WHERE series_id = ? AND date >= ? AND status = 'booked' ORDER BY date ASC, id ASC")
         .all(existing.seriesId, existing.date)
+        .filter((row) => !hasBookingStarted(row))
         .map((row) => row.id);
       if (cancelledIds.length > 0) {
-        db.prepare("UPDATE bookings SET status = 'cancelled' WHERE series_id = ? AND date >= ? AND status = 'booked'").run(
-          existing.seriesId,
-          existing.date,
-        );
+        const updateStmt = db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?");
+        for (const id of cancelledIds) {
+          updateStmt.run(id);
+        }
       }
     } else {
       if (existing.status === 'booked') {
