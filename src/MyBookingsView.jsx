@@ -38,7 +38,14 @@ export default function MyBookingsView() {
         body: JSON.stringify({scope}),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Không thể hủy lịch');
+      if (!response.ok) {
+        setConfirmTarget(null);
+        if (result.code === 'ALREADY_CANCELLED') {
+          await loadBookings();
+        }
+        setError(result.error || 'Không thể hủy lịch');
+        return;
+      }
       const cancelledIds = new Set(
         Array.isArray(result.cancelledIds) ? result.cancelledIds : [confirmTarget.id],
       );
@@ -47,6 +54,7 @@ export default function MyBookingsView() {
       );
       setConfirmTarget(null);
     } catch (err) {
+      setConfirmTarget(null);
       setError(err.message);
     } finally {
       setCancelling(false);

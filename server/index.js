@@ -197,10 +197,16 @@ createServer(async (request, response) => {
     const existing = db.prepare('SELECT id, status, series_id AS seriesId, date, start_time AS startTime FROM bookings WHERE id = ?').get(bookingId);
     if (!existing) return send(response, 404, {error: 'Không tìm thấy lịch đặt'});
     if (existing.status === 'cancelled') {
-      return send(response, 409, {error: 'Lịch này đã được hủy trước đó'});
+      return send(response, 409, {
+        error: 'Lịch này đã được hủy trước đó',
+        code: 'ALREADY_CANCELLED',
+      });
     }
     if (hasBookingStarted(existing)) {
-      return send(response, 409, {error: 'Không thể hủy lịch đã bắt đầu'});
+      return send(response, 409, {
+        error: 'Không thể hủy lịch đã bắt đầu',
+        code: 'BOOKING_ALREADY_STARTED',
+      });
     }
 
     let cancelledIds = [];
