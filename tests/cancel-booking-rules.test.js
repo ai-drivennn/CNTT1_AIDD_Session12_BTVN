@@ -83,3 +83,78 @@ test('từ chối hủy chuỗi lặp (scope following) từ một buổi đã h
   assert.equal(afterItems[0].status, 'cancelled');
   assert.equal(afterItems[1].status, 'booked');
 });
+
+test('từ chối hủy lịch đã bắt đầu trong quá khứ với mã 409 và giữ nguyên trạng thái booked', async () => {
+  await app.book({
+    date: '2020-01-01',
+    startTime: '09:00',
+    endTime: '10:00',
+    title: 'Lịch quá khứ',
+  });
+  const target = (await app.listBookings()).find((item) => item.title === 'Lịch quá khứ');
+
+  const cancelRes = await app.api(`/api/bookings/${target.id}/cancel`, 'PATCH', {scope: 'single'});
+  assert.equal(cancelRes.status, 409);
+  assert.match(cancelRes.body.error || '', /đã bắt đầu/i);
+
+  const after = (await app.listBookings()).find((item) => item.id === target.id);
+  assert.equal(after.status, 'booked');
+});
+
+test('từ chối hủy lịch có giờ bắt đầu đúng bằng thời điểm hiện tại (NOW_ISO)', async () => {
+  await app.book({
+    date: '2026-12-31',
+    startTime: '09:00',
+    endTime: '10:00',
+    title: 'Lịch đúng giờ bắt đầu',
+  });
+  const target = (await app.listBookings()).find((item) => item.title === 'Lịch đúng giờ bắt đầu');
+
+  const cancelRes = await app.api(`/api/bookings/${target.id}/cancel`, 'PATCH', {scope: 'single'});
+  assert.equal(cancelRes.status, 409);
+  assert.match(cancelRes.body.error || '', /đã bắt đầu/i);
+
+  const after = (await app.listBookings()).find((item) => item.id === target.id);
+  assert.equal(after.status, 'booked');
+});
+
+test('vẫn cho phép hủy lịch bắt đầu ngay sau thời điểm hiện tại', async () => {
+  await app.book({
+    date: '2026-12-31',
+    startTime: '09:01',
+    endTime: '10:00',
+    title: 'Lịch sắp bắt đầu',
+    roomId: 2,
+  });
+  const target = (await app.listBookings()).find((item) => item.title === 'Lịch sắp bắt đầu');
+
+  const cancelRes = await app.api(`/api/bookings/${target.id}/cancel`, 'PATCH', {scope: 'single'});
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.body.status, 'cancelled');
+});
+
+test('từ chối hủy chuỗi lặp (scope following) khi buổi được chọn đã bắt đầu và không đổi buổi nào', async () => {
+  const createRes = await app.book({
+    date: '2026-12-24',
+    startTime: '09:00',
+    endTime: '10:00',
+    title: 'Chuỗi lặp đã bắt đầu',
+    roomId: 3,
+    repeatWeekly: true,
+    weeks: 3,
+  });
+  assert.equal(createRes.status, 201);
+
+  const seriesItems = (await app.listBookings()).filter((item) => item.title === 'Chuỗi lặp đã bắt đầu');
+  assert.equal(seriesItems.length, 3);
+
+  const cancelRes = await app.api(`/api/bookings/${seriesItems[0].id}/cancel`, 'PATCH', {scope: 'following'});
+  assert.equal(cancelRes.status, 409);
+  assert.match(cancelRes.body.error || '', /đã bắt đầu/i);
+
+  const afterItems = (await app.listBookings()).filter((item) => item.title === 'Chuỗi lặp đã bắt đầu');
+  assert.deepEqual(
+    afterItems.map((item) => item.status),
+    ['booked', 'booked', 'booked'],
+  );
+});
